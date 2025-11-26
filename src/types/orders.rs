@@ -3,6 +3,8 @@
 use super::{OrderInfo, TxInfo};
 use crate::constants::*;
 use crate::errors::{LighterError, Result};
+use crate::types::hash_utils::{append_hash_out, hash_no_pad, hash_two_to_one};
+use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
 use serde::{Deserialize, Serialize};
 
 /// Create Order Transaction Request
@@ -183,8 +185,6 @@ impl TxInfo for L2CreateOrderTxInfo {
     }
 
     fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
-        use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
-
         // Field order matches lighter-go implementation
         // See: lighter-go/types/txtypes/create_order.go
         let mut elements = Vec::new();
@@ -327,8 +327,6 @@ impl TxInfo for L2CancelOrderTxInfo {
     }
 
     fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
-        use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
-
         // Field order matches lighter-go implementation
         // See: lighter-go/types/txtypes/cancel_order.go
         let mut elements = Vec::new();
@@ -400,8 +398,6 @@ impl TxInfo for L2ModifyOrderTxInfo {
     }
 
     fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
-        use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
-
         // Field order matches lighter-go implementation
         // See: lighter-go/types/txtypes/modify_order.go
         let mut elements = Vec::new();
@@ -471,9 +467,21 @@ impl TxInfo for L2CancelAllOrdersTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        let mut elements = Vec::new();
+
+        elements.push(Goldilocks::from(lighter_chain_id as u64));
+        elements.push(Goldilocks::from(TX_TYPE_L2_CANCEL_ALL_ORDERS as u64));
+        elements.push(Goldilocks::from(self.nonce as u64));
+        elements.push(Goldilocks::from(self.expired_at as u64));
+
+        elements.push(Goldilocks::from(self.account_index as u64));
+        elements.push(Goldilocks::from(self.api_key_index as u64));
+        elements.push(Goldilocks::from(self.time_in_force as u64));
+        elements.push(Goldilocks::from_i64(self.time));
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 
@@ -518,9 +526,49 @@ impl TxInfo for L2CreateGroupedOrdersTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        if self.orders.is_empty() {
+            return Err(LighterError::OrderGroupSizeInvalid.into());
+        }
+
+        let mut elements = Vec::new();
+
+        elements.push(Goldilocks::from(lighter_chain_id as u64));
+        elements.push(Goldilocks::from(TX_TYPE_L2_CREATE_GROUPED_ORDERS as u64));
+        elements.push(Goldilocks::from(self.nonce as u64));
+        elements.push(Goldilocks::from(self.expired_at as u64));
+
+        elements.push(Goldilocks::from(self.account_index as u64));
+        elements.push(Goldilocks::from(self.api_key_index as u64));
+        elements.push(Goldilocks::from(self.grouping_type as u64));
+
+        let mut aggregated_hash = None;
+        for order in &self.orders {
+            let mut order_elements = Vec::with_capacity(10);
+            order_elements.push(Goldilocks::from(order.market_index as u64));
+            order_elements.push(Goldilocks::from_i64(order.client_order_index));
+            order_elements.push(Goldilocks::from_i64(order.base_amount));
+            order_elements.push(Goldilocks::from(order.price as u64));
+            order_elements.push(Goldilocks::from(order.is_ask as u64));
+            order_elements.push(Goldilocks::from(order.order_type as u64));
+            order_elements.push(Goldilocks::from(order.time_in_force as u64));
+            order_elements.push(Goldilocks::from(order.reduce_only as u64));
+            order_elements.push(Goldilocks::from(order.trigger_price as u64));
+            order_elements.push(Goldilocks::from_i64(order.order_expiry));
+
+            let order_hash = hash_no_pad(&order_elements);
+            aggregated_hash = Some(match aggregated_hash {
+                None => order_hash,
+                Some(acc) => hash_two_to_one(&acc, &order_hash),
+            });
+        }
+
+        if let Some(hash) = aggregated_hash {
+            append_hash_out(&mut elements, &hash);
+        }
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 

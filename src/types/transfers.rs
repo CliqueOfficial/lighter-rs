@@ -1,5 +1,6 @@
 //! Transfer and withdrawal transaction types
 
+use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
 use serde::{Deserialize, Serialize};
 
 /// Transfer Transaction Request
@@ -42,6 +43,7 @@ pub struct UpdateMarginTxReq {
 use super::TxInfo;
 use crate::constants::*;
 use crate::errors::{LighterError, Result};
+use crate::types::hash_utils::{push_i64, push_split_u64, push_u32};
 
 /// L2 Transfer Transaction Info
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -96,9 +98,26 @@ impl TxInfo for L2TransferTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        let mut elements = Vec::with_capacity(11);
+
+        push_u32(&mut elements, lighter_chain_id);
+        push_u32(&mut elements, TX_TYPE_L2_TRANSFER as u32);
+        push_i64(&mut elements, self.nonce);
+        push_i64(&mut elements, self.expired_at);
+
+        push_i64(&mut elements, self.from_account_index);
+        push_u32(&mut elements, self.api_key_index as u32);
+        push_i64(&mut elements, self.to_account_index);
+
+        let amount = self.usdc_amount as u64;
+        push_split_u64(&mut elements, amount);
+
+        let fee = self.fee as u64;
+        push_split_u64(&mut elements, fee);
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 
@@ -146,9 +165,20 @@ impl TxInfo for L2WithdrawTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        let mut elements = Vec::with_capacity(8);
+
+        push_u32(&mut elements, lighter_chain_id);
+        push_u32(&mut elements, TX_TYPE_L2_WITHDRAW as u32);
+        push_i64(&mut elements, self.nonce);
+        push_i64(&mut elements, self.expired_at);
+
+        push_i64(&mut elements, self.from_account_index);
+        push_u32(&mut elements, self.api_key_index as u32);
+        push_split_u64(&mut elements, self.usdc_amount);
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 
@@ -194,8 +224,6 @@ impl TxInfo for L2ChangePubKeyTxInfo {
     }
 
     fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
-        use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
-
         // Field order matches lighter-go implementation
         // See: lighter-go/types/txtypes/change_pub_key.go
         let mut elements = Vec::new();
@@ -276,8 +304,6 @@ impl TxInfo for L2UpdateLeverageTxInfo {
     }
 
     fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
-        use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
-
         // Field order follows standard pattern
         let mut elements = Vec::new();
 
@@ -349,9 +375,25 @@ impl TxInfo for L2UpdateMarginTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        let mut elements = Vec::with_capacity(10);
+
+        push_u32(&mut elements, lighter_chain_id);
+        push_u32(&mut elements, TX_TYPE_L2_UPDATE_MARGIN as u32);
+        push_i64(&mut elements, self.nonce);
+        push_i64(&mut elements, self.expired_at);
+
+        push_i64(&mut elements, self.account_index);
+        push_u32(&mut elements, self.api_key_index as u32);
+        push_u32(&mut elements, self.market_index as u32);
+
+        let amount = self.usdc_amount as u64;
+        push_split_u64(&mut elements, amount);
+
+        push_u32(&mut elements, self.direction as u32);
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 
@@ -391,9 +433,18 @@ impl TxInfo for L2CreateSubAccountTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        let mut elements = Vec::with_capacity(6);
+
+        push_u32(&mut elements, lighter_chain_id);
+        push_u32(&mut elements, TX_TYPE_L2_CREATE_SUB_ACCOUNT as u32);
+        push_i64(&mut elements, self.nonce);
+        push_i64(&mut elements, self.expired_at);
+        push_i64(&mut elements, self.account_index);
+        push_u32(&mut elements, self.api_key_index as u32);
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 

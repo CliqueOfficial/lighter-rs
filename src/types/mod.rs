@@ -1,6 +1,7 @@
 //! Transaction types and request builders for the Lighter Protocol
 
 pub mod common;
+pub(crate) mod hash_utils;
 pub mod orders;
 pub mod pools;
 pub mod transfers;

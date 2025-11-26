@@ -3,6 +3,7 @@
 use super::TxInfo;
 use crate::constants::*;
 use crate::errors::{LighterError, Result};
+use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
 use serde::{Deserialize, Serialize};
 
 /// Create Public Pool Transaction Request
@@ -91,9 +92,22 @@ impl TxInfo for L2CreatePublicPoolTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        let mut elements = Vec::new();
+
+        elements.push(Goldilocks::from(lighter_chain_id as u64));
+        elements.push(Goldilocks::from(TX_TYPE_L2_CREATE_PUBLIC_POOL as u64));
+        elements.push(Goldilocks::from(self.nonce as u64));
+        elements.push(Goldilocks::from(self.expired_at as u64));
+
+        elements.push(Goldilocks::from(self.account_index as u64));
+        elements.push(Goldilocks::from(self.api_key_index as u64));
+        elements.push(Goldilocks::from_i64(self.operator_fee));
+        elements.push(Goldilocks::from_i64(self.initial_total_shares));
+        elements.push(Goldilocks::from_i64(self.min_operator_share_rate));
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 
@@ -144,9 +158,23 @@ impl TxInfo for L2UpdatePublicPoolTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        let mut elements = Vec::new();
+
+        elements.push(Goldilocks::from(lighter_chain_id as u64));
+        elements.push(Goldilocks::from(TX_TYPE_L2_UPDATE_PUBLIC_POOL as u64));
+        elements.push(Goldilocks::from(self.nonce as u64));
+        elements.push(Goldilocks::from(self.expired_at as u64));
+
+        elements.push(Goldilocks::from(self.account_index as u64));
+        elements.push(Goldilocks::from(self.api_key_index as u64));
+        elements.push(Goldilocks::from(self.public_pool_index as u64));
+        elements.push(Goldilocks::from(self.status as u64));
+        elements.push(Goldilocks::from_i64(self.operator_fee));
+        elements.push(Goldilocks::from_i64(self.min_operator_share_rate));
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 
@@ -194,9 +222,21 @@ impl TxInfo for L2MintSharesTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        let mut elements = Vec::new();
+
+        elements.push(Goldilocks::from(lighter_chain_id as u64));
+        elements.push(Goldilocks::from(TX_TYPE_L2_MINT_SHARES as u64));
+        elements.push(Goldilocks::from(self.nonce as u64));
+        elements.push(Goldilocks::from(self.expired_at as u64));
+
+        elements.push(Goldilocks::from(self.account_index as u64));
+        elements.push(Goldilocks::from(self.api_key_index as u64));
+        elements.push(Goldilocks::from(self.public_pool_index as u64));
+        elements.push(Goldilocks::from_i64(self.share_amount));
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 
@@ -244,9 +284,21 @@ impl TxInfo for L2BurnSharesTxInfo {
         Ok(())
     }
 
-    fn hash(&self, _lighter_chain_id: u32) -> Result<Vec<u8>> {
-        // TODO: Implement Poseidon2 hashing
-        Ok(vec![0u8; 40])
+    fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>> {
+        let mut elements = Vec::new();
+
+        elements.push(Goldilocks::from(lighter_chain_id as u64));
+        elements.push(Goldilocks::from(TX_TYPE_L2_BURN_SHARES as u64));
+        elements.push(Goldilocks::from(self.nonce as u64));
+        elements.push(Goldilocks::from(self.expired_at as u64));
+
+        elements.push(Goldilocks::from(self.account_index as u64));
+        elements.push(Goldilocks::from(self.api_key_index as u64));
+        elements.push(Goldilocks::from(self.public_pool_index as u64));
+        elements.push(Goldilocks::from_i64(self.share_amount));
+
+        let hash_result = hash_to_quintic_extension(&elements);
+        Ok(hash_result.to_bytes_le().to_vec())
     }
 }
 
