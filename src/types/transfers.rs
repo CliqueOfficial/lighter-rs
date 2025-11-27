@@ -2,6 +2,7 @@
 
 use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
 use serde::{Deserialize, Serialize};
+use std::convert::TryFrom;
 
 /// Transfer Transaction Request
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,7 +58,11 @@ pub struct L2TransferTxInfo {
     pub expired_at: i64,
     pub nonce: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::types::orders::base64_serde", default)]
     pub sig: Option<Vec<u8>>,
+    #[serde(rename = "L1Sig")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub l1_sig: Option<String>,
     #[serde(skip)]
     pub signed_hash: Option<String>,
 }
@@ -121,6 +126,22 @@ impl TxInfo for L2TransferTxInfo {
     }
 }
 
+impl L2TransferTxInfo {
+    pub(crate) fn l1_message(&self) -> Result<String> {
+        let memo_hex = hex::encode(self.memo);
+        Ok(format!(
+            "Transfer\n\nnonce: {}\nfrom: {}\napi key: {}\nto: {}\namount: {}\nfee: {}\nmemo: {}\nOnly sign this message for a trusted client!",
+            hex_from_i64(self.nonce, "nonce")?,
+            hex_from_i64(self.from_account_index, "from account index")?,
+            hex_from_u8(self.api_key_index),
+            hex_from_i64(self.to_account_index, "to account index")?,
+            hex_from_i64(self.usdc_amount, "amount")?,
+            hex_from_i64(self.fee, "fee")?,
+            memo_hex,
+        ))
+    }
+}
+
 /// L2 Withdraw Transaction Info
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct L2WithdrawTxInfo {
@@ -130,6 +151,7 @@ pub struct L2WithdrawTxInfo {
     pub expired_at: i64,
     pub nonce: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::types::orders::base64_serde", default)]
     pub sig: Option<Vec<u8>>,
     #[serde(skip)]
     pub signed_hash: Option<String>,
@@ -185,14 +207,23 @@ impl TxInfo for L2WithdrawTxInfo {
 /// L2 Change Public Key Transaction Info
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct L2ChangePubKeyTxInfo {
+    #[serde(rename = "AccountIndex")]
     pub account_index: i64,
+    #[serde(rename = "ApiKeyIndex")]
     pub api_key_index: u8,
+    #[serde(rename = "PubKey")]
     pub pub_key: Vec<u8>,
+    #[serde(rename = "ExpiredAt")]
     pub expired_at: i64,
+    #[serde(rename = "Nonce")]
     pub nonce: i64,
+    #[serde(rename = "Sig")]
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(with = "crate::types::orders::hex_serde", default)]
+    #[serde(with = "crate::types::orders::base64_serde", default)]
     pub sig: Option<Vec<u8>>,
+    #[serde(rename = "L1Sig")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub l1_sig: Option<String>,
     #[serde(skip)]
     pub signed_hash: Option<String>,
 }
@@ -256,6 +287,18 @@ impl TxInfo for L2ChangePubKeyTxInfo {
     }
 }
 
+impl L2ChangePubKeyTxInfo {
+    pub(crate) fn l1_message(&self) -> Result<String> {
+        Ok(format!(
+            "Register Lighter Account\n\npubkey: 0x{}\nnonce: {}\naccount index: {}\napi key index: {}\nOnly sign this message for a trusted client!",
+            hex::encode(&self.pub_key),
+            hex_from_i64(self.nonce, "nonce")?,
+            hex_from_i64(self.account_index, "account index")?,
+            hex_from_u8(self.api_key_index),
+        ))
+    }
+}
+
 /// L2 Update Leverage Transaction Info
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct L2UpdateLeverageTxInfo {
@@ -266,7 +309,7 @@ pub struct L2UpdateLeverageTxInfo {
     pub expired_at: i64,
     pub nonce: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(with = "crate::types::orders::hex_serde", default)]
+    #[serde(with = "crate::types::orders::base64_serde", default)]
     pub sig: Option<Vec<u8>>,
     #[serde(skip)]
     pub signed_hash: Option<String>,
@@ -340,6 +383,7 @@ pub struct L2UpdateMarginTxInfo {
     pub expired_at: i64,
     pub nonce: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::types::orders::base64_serde", default)]
     pub sig: Option<Vec<u8>>,
     #[serde(skip)]
     pub signed_hash: Option<String>,
@@ -405,6 +449,7 @@ pub struct L2CreateSubAccountTxInfo {
     pub expired_at: i64,
     pub nonce: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::types::orders::base64_serde", default)]
     pub sig: Option<Vec<u8>>,
     #[serde(skip)]
     pub signed_hash: Option<String>,
@@ -448,6 +493,23 @@ impl TxInfo for L2CreateSubAccountTxInfo {
     }
 }
 
+fn hex_from_i64(value: i64, field: &str) -> Result<String> {
+    let unsigned = u64::try_from(value).map_err(|_| {
+        LighterError::ValidationError(format!(
+            "{field} must be non-negative to build the signature body"
+        ))
+    })?;
+    Ok(format_hex_16(unsigned))
+}
+
+fn hex_from_u8(value: u8) -> String {
+    format_hex_16(value as u64)
+}
+
+fn format_hex_16(value: u64) -> String {
+    format!("0x{:016x}", value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,6 +526,7 @@ mod tests {
             expired_at: 1000000,
             nonce: 1,
             sig: None,
+            l1_sig: None,
             signed_hash: None,
         };
 
@@ -483,6 +546,7 @@ mod tests {
             expired_at: 1000000,
             nonce: 1,
             sig: None,
+            l1_sig: None,
             signed_hash: None,
         };
 
@@ -502,6 +566,7 @@ mod tests {
             expired_at: 1000000,
             nonce: 1,
             sig: None,
+            l1_sig: None,
             signed_hash: None,
         };
 
@@ -538,6 +603,7 @@ mod tests {
             expired_at: 1000000,
             nonce: 1,
             sig: None,
+            l1_sig: None,
             signed_hash: None,
         };
 
@@ -554,12 +620,163 @@ mod tests {
             expired_at: 1000000,
             nonce: 1,
             sig: None,
+            l1_sig: None,
             signed_hash: None,
         };
 
         let result = tx_info.validate();
         assert!(result.is_err());
         assert!(matches!(result.unwrap_err(), LighterError::PubKeyInvalid));
+    }
+
+    #[test]
+    fn test_change_pub_key_serialization_format() {
+        let tx_info = L2ChangePubKeyTxInfo {
+            account_index: 12345,
+            api_key_index: 0,
+            pub_key: vec![0u8; 40],
+            expired_at: 1000000,
+            nonce: 42,
+            sig: Some(vec![1, 2, 3]),
+            l1_sig: Some("0xdeadbeef".to_string()),
+            signed_hash: None,
+        };
+
+        let json = serde_json::to_string(&tx_info).unwrap();
+        assert!(json.contains("\"AccountIndex\""));
+        assert!(json.contains("\"ApiKeyIndex\""));
+        assert!(json.contains("\"PubKey\""));
+        assert!(json.contains("\"L1Sig\":\"0xdeadbeef\""));
+        assert!(json.contains("\"Sig\":\"AQID\""));
+    }
+
+    #[test]
+    fn test_transfer_sig_serializes_base64() {
+        let tx_info = L2TransferTxInfo {
+            from_account_index: 1,
+            api_key_index: 0,
+            to_account_index: 2,
+            usdc_amount: 1,
+            fee: 0,
+            memo: [0u8; 32],
+            expired_at: 1000,
+            nonce: 7,
+            sig: Some(vec![1, 2, 3]),
+            l1_sig: None,
+            signed_hash: None,
+        };
+
+        let json = serde_json::to_string(&tx_info).unwrap();
+        assert!(json.contains("\"sig\":\"AQID\""));
+    }
+
+    #[test]
+    fn test_transfer_l1_message_template() {
+        let tx_info = L2TransferTxInfo {
+            from_account_index: 1,
+            api_key_index: 2,
+            to_account_index: 3,
+            usdc_amount: 100,
+            fee: 4,
+            memo: [0x11u8; 32],
+            expired_at: 0,
+            nonce: 5,
+            sig: None,
+            l1_sig: None,
+            signed_hash: None,
+        };
+
+        let message = tx_info.l1_message().unwrap();
+        assert_eq!(
+            message,
+            "Transfer\n\nnonce: 0x0000000000000005\nfrom: 0x0000000000000001\napi key: 0x0000000000000002\nto: 0x0000000000000003\namount: 0x0000000000000064\nfee: 0x0000000000000004\nmemo: 1111111111111111111111111111111111111111111111111111111111111111\nOnly sign this message for a trusted client!"
+        );
+    }
+
+    #[test]
+    fn test_withdraw_sig_serializes_base64() {
+        let tx_info = L2WithdrawTxInfo {
+            from_account_index: 1,
+            api_key_index: 0,
+            usdc_amount: 1,
+            expired_at: 1000,
+            nonce: 7,
+            sig: Some(vec![1, 2, 3]),
+            signed_hash: None,
+        };
+
+        let json = serde_json::to_string(&tx_info).unwrap();
+        assert!(json.contains("\"sig\":\"AQID\""));
+    }
+
+    #[test]
+    fn test_change_pub_key_l1_message_template() {
+        let tx_info = L2ChangePubKeyTxInfo {
+            account_index: 7,
+            api_key_index: 1,
+            pub_key: vec![0xaa; 40],
+            expired_at: 0,
+            nonce: 9,
+            sig: None,
+            l1_sig: None,
+            signed_hash: None,
+        };
+
+        let message = tx_info.l1_message().unwrap();
+        assert_eq!(
+            message,
+            "Register Lighter Account\n\npubkey: 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nnonce: 0x0000000000000009\naccount index: 0x0000000000000007\napi key index: 0x0000000000000001\nOnly sign this message for a trusted client!"
+        );
+    }
+
+    #[test]
+    fn test_update_leverage_sig_serializes_base64() {
+        let tx_info = L2UpdateLeverageTxInfo {
+            account_index: 1,
+            api_key_index: 0,
+            market_index: 0,
+            initial_margin_fraction: 0,
+            expired_at: 1000,
+            nonce: 7,
+            sig: Some(vec![1, 2, 3]),
+            signed_hash: None,
+        };
+
+        let json = serde_json::to_string(&tx_info).unwrap();
+        assert!(json.contains("\"sig\":\"AQID\""));
+    }
+
+    #[test]
+    fn test_update_margin_sig_serializes_base64() {
+        let tx_info = L2UpdateMarginTxInfo {
+            account_index: 1,
+            api_key_index: 0,
+            market_index: 0,
+            usdc_amount: 1,
+            direction: MARGIN_ADD_TO_ISOLATED,
+            expired_at: 1000,
+            nonce: 7,
+            sig: Some(vec![1, 2, 3]),
+            signed_hash: None,
+        };
+
+        let json = serde_json::to_string(&tx_info).unwrap();
+        assert!(json.contains("\"sig\":\"AQID\""));
+    }
+
+    #[test]
+    fn test_create_sub_account_sig_serializes_base64() {
+        let tx_info = L2CreateSubAccountTxInfo {
+            account_index: 1,
+            api_key_index: 0,
+            expired_at: 1000,
+            nonce: 7,
+            sig: Some(vec![1, 2, 3]),
+            signed_hash: None,
+        };
+
+        let json = serde_json::to_string(&tx_info).unwrap();
+        assert!(json.contains("\"sig\":\"AQID\""));
     }
 
     #[test]

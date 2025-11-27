@@ -1,12 +1,15 @@
 //! HTTP client for interacting with the Lighter API
 
+use alloy::signers::Signer;
 use reqwest::Client;
 use serde::Deserialize;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::constants::*;
 use crate::errors::{LighterError, Result};
-use crate::signer::{PoseidonKeyManager, Signer};
+use crate::signer::PoseidonKeyManager;
+use crate::signer::Signer as _;
 use crate::types::*;
 
 /// HTTP Client for Lighter API
@@ -118,6 +121,7 @@ pub struct TxClient {
     key_manager: PoseidonKeyManager,
     account_index: i64,
     api_key_index: u8,
+    eth_signer: Option<Arc<dyn Signer + Send + Sync>>,
 }
 
 impl TxClient {
@@ -150,6 +154,7 @@ impl TxClient {
             key_manager,
             account_index,
             api_key_index,
+            eth_signer: None,
         })
     }
 
@@ -176,6 +181,17 @@ impl TxClient {
     /// Switch to a different API key
     pub fn switch_api_key(&mut self, api_key: u8) {
         self.api_key_index = api_key;
+    }
+
+    /// Attach an Ethereum signer used for L1 personal-sign messages
+    pub fn set_signer(&mut self, signer: Arc<dyn Signer + Send + Sync>) {
+        self.eth_signer = Some(signer);
+    }
+
+    /// Builder helper to attach an Ethereum signer when constructing the client
+    pub fn with_signer(mut self, signer: Arc<dyn Signer + Send + Sync>) -> Self {
+        self.eth_signer = Some(signer);
+        self
     }
 
     /// Fill in default transaction options
@@ -422,6 +438,7 @@ impl TxClient {
             expired_at: opts.expired_at,
             nonce: opts.nonce.unwrap(),
             sig: None,
+            l1_sig: None,
             signed_hash: None,
         };
 
@@ -430,6 +447,8 @@ impl TxClient {
         let signature = self.key_manager.sign(&msg_hash)?;
         tx_info.sig = Some(signature);
         tx_info.signed_hash = Some(hex::encode(&msg_hash));
+        let message = tx_info.l1_message()?;
+        tx_info.l1_sig = Some(self.sign_l1(message).await?);
 
         Ok(tx_info)
     }
@@ -476,6 +495,7 @@ impl TxClient {
             expired_at: opts.expired_at,
             nonce: opts.nonce.unwrap(),
             sig: None,
+            l1_sig: None,
             signed_hash: None,
         };
 
@@ -484,6 +504,8 @@ impl TxClient {
         let signature = self.key_manager.sign(&msg_hash)?;
         tx_info.sig = Some(signature);
         tx_info.signed_hash = Some(hex::encode(&msg_hash));
+        let message = tx_info.l1_message()?;
+        tx_info.l1_sig = Some(self.sign_l1(message).await?);
 
         Ok(tx_info)
     }
@@ -686,6 +708,20 @@ impl TxClient {
     }
 
     // ========== Helper Methods ==========
+
+    async fn sign_l1(&self, message: String) -> Result<String> {
+        let signer = self
+            .eth_signer
+            .as_ref()
+            .expect("Ethereum signer not configured; call set_signer/with_signer before sending L1-required transactions");
+
+        let signature = signer
+            .sign_message(message.as_bytes())
+            .await
+            .map_err(|e| LighterError::CryptoError(format!("Failed to sign L1 message: {e}")))?;
+
+        Ok(format!("0x{}", hex::encode(signature.as_bytes())))
+    }
 
     /// Create a limit order (convenience wrapper around create_order)
     ///

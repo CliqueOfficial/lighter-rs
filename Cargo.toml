@@ -29,6 +29,7 @@ base64 = "0.22"
 # Poseidon cryptography for Lighter Protocol
 goldilocks-crypto = "0.1.1"
 poseidon-hash = "0.1.3"
+alloy = { version = "1.0.27", features = ["signer-local"] }
 
 # Error handling
 thiserror = "1.0"

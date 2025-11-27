@@ -4,8 +4,11 @@
 //!
 //! Run with: cargo run --example transfer_funds
 
+use alloy::signers::local::PrivateKeySigner;
 use lighter_rs::client::TxClient;
 use lighter_rs::types::{TransactOpts, TransferTxReq, TxInfo};
+use std::str::FromStr;
+use std::sync::Arc;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -13,13 +16,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("=== Lighter RS: Transfer Funds Example ===\n");
 
     // Initialize the transaction client
+    let signer = Arc::new(
+        PrivateKeySigner::from_str(
+            "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        )
+        .expect("invalid private key"),
+    );
+
     let tx_client = TxClient::new(
         "", // Offline mode
         "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
         12345, // From account index
         0,     // API key index
         1,     // Chain ID
-    )?;
+    )?
+    .with_signer(signer);
 
     tracing::info!("✓ Transaction client initialized");
     tracing::info!("  From Account: {}", tx_client.account_index());
