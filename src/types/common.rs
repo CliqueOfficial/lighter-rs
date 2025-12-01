@@ -35,6 +35,7 @@ pub trait TxInfo {
 
 /// Order information structure used in order-related transactions
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct OrderInfo {
     pub market_index: u8,
     pub client_order_index: i64,

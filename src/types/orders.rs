@@ -118,34 +118,6 @@ pub(crate) mod base64_serde {
     }
 }
 
-// Helper module for hex serialization (for other transaction types)
-pub(crate) mod hex_serde {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub fn serialize<S>(bytes: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match bytes {
-            Some(vec) => serializer.serialize_str(&hex::encode(vec)),
-            None => serializer.serialize_none(),
-        }
-    }
-
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let s: Option<String> = Option::deserialize(deserializer)?;
-        match s {
-            Some(hex_str) => hex::decode(&hex_str)
-                .map(Some)
-                .map_err(serde::de::Error::custom),
-            None => Ok(None),
-        }
-    }
-}
-
 impl TxInfo for L2CreateOrderTxInfo {
     fn get_tx_type(&self) -> u8 {
         TX_TYPE_L2_CREATE_ORDER
@@ -357,6 +329,7 @@ impl TxInfo for L2CancelOrderTxInfo {
 
 /// L2 Modify Order Transaction Info
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct L2ModifyOrderTxInfo {
     pub account_index: i64,
     pub api_key_index: u8,
@@ -368,7 +341,7 @@ pub struct L2ModifyOrderTxInfo {
     pub expired_at: i64,
     pub nonce: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(with = "hex_serde", default)]
+    #[serde(with = "base64_serde", default)]
     pub sig: Option<Vec<u8>>,
     #[serde(skip)]
     pub signed_hash: Option<String>,
@@ -431,6 +404,7 @@ impl TxInfo for L2ModifyOrderTxInfo {
 
 /// L2 Cancel All Orders Transaction Info
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct L2CancelAllOrdersTxInfo {
     pub account_index: i64,
     pub api_key_index: u8,
@@ -439,6 +413,7 @@ pub struct L2CancelAllOrdersTxInfo {
     pub expired_at: i64,
     pub nonce: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "base64_serde", default)]
     pub sig: Option<Vec<u8>>,
     #[serde(skip)]
     pub signed_hash: Option<String>,
@@ -487,6 +462,7 @@ impl TxInfo for L2CancelAllOrdersTxInfo {
 
 /// L2 Create Grouped Orders Transaction Info
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct L2CreateGroupedOrdersTxInfo {
     pub account_index: i64,
     pub api_key_index: u8,
@@ -495,6 +471,7 @@ pub struct L2CreateGroupedOrdersTxInfo {
     pub expired_at: i64,
     pub nonce: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "base64_serde", default)]
     pub sig: Option<Vec<u8>>,
     #[serde(skip)]
     pub signed_hash: Option<String>,
@@ -803,5 +780,68 @@ mod tests {
         assert!(json.contains("12345"));
         assert!(json.contains("MarketIndex"));
         assert!(json.contains("BaseAmount"));
+    }
+
+    #[test]
+    fn test_modify_order_serialization_base64_sig() {
+        let tx_info = L2ModifyOrderTxInfo {
+            account_index: 12345,
+            api_key_index: 1,
+            market_index: 2,
+            index: 99,
+            base_amount: 1000,
+            price: 10_000,
+            trigger_price: 0,
+            expired_at: 42,
+            nonce: 7,
+            sig: Some(vec![1, 2, 3]),
+            signed_hash: None,
+        };
+
+        let json = tx_info.get_tx_info().expect("serialize modify order");
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(value["AccountIndex"].as_i64(), Some(12345));
+        assert_eq!(value["Sig"].as_str(), Some("AQID"));
+    }
+
+    #[test]
+    fn test_cancel_all_orders_serialization_pascal_case() {
+        let tx_info = L2CancelAllOrdersTxInfo {
+            account_index: 999,
+            api_key_index: 3,
+            time_in_force: CANCEL_ALL_IMMEDIATE,
+            time: 123456789,
+            expired_at: 100,
+            nonce: 33,
+            sig: Some(vec![9, 9, 9]),
+            signed_hash: None,
+        };
+
+        let json = tx_info.get_tx_info().expect("serialize cancel all");
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+
+        assert!(value.get("TimeInForce").is_some());
+        assert_eq!(value["Sig"].as_str(), Some("CQkJ"));
+    }
+
+    #[test]
+    fn test_grouped_orders_serialization_pascal_case() {
+        let tx_info = L2CreateGroupedOrdersTxInfo {
+            account_index: 111,
+            api_key_index: 1,
+            grouping_type: GROUPING_TYPE_ONE_CANCELS_THE_OTHER,
+            orders: vec![create_valid_order_info()],
+            expired_at: 50,
+            nonce: 5,
+            sig: Some(vec![4, 5, 6]),
+            signed_hash: None,
+        };
+
+        let json = tx_info.get_tx_info().expect("serialize grouped");
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(value["Orders"][0]["MarketIndex"].as_u64(), Some(0));
+        assert_eq!(value["Sig"].as_str(), Some("BAUG"));
     }
 }
