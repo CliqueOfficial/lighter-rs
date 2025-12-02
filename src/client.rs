@@ -252,15 +252,8 @@ impl TxClient {
             expiry_timestamp, self.account_index, self.api_key_index
         );
 
-        let mut elements = Vec::new();
-        for chunk in message.as_bytes().chunks(8) {
-            let mut bytes = [0u8; 8];
-            bytes[..chunk.len()].copy_from_slice(chunk);
-            elements.push(Goldilocks::from(u64::from_le_bytes(bytes)));
-        }
-
-        let hash = hash_to_quintic_extension(&elements);
-        let signature = self.key_manager.sign(&hash.to_bytes_le())?;
+        let hash_bytes = hash_auth_message(&message);
+        let signature = self.key_manager.sign(&hash_bytes)?;
         let signature_hex = hex::encode(signature);
 
         Ok(format!("{message}:{signature_hex}"))
@@ -988,6 +981,16 @@ impl TxClient {
     }
 }
 
+fn hash_auth_message(message: &str) -> [u8; 40] {
+    let mut elements = Vec::new();
+    for chunk in message.as_bytes().chunks(8) {
+        let mut bytes = [0u8; 8];
+        bytes[..chunk.len()].copy_from_slice(chunk);
+        elements.push(Goldilocks::from(u64::from_le_bytes(bytes)));
+    }
+    hash_to_quintic_extension(&elements).to_bytes_le()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1008,6 +1011,17 @@ mod tests {
             .create_auth_token_with_expiry(Some(3600), Some(1_700_000_000))
             .unwrap();
 
-        assert_eq!(token, "TODO");
+        let parts: Vec<&str> = token.split(':').collect();
+        assert_eq!(parts.len(), 4);
+        assert_eq!(parts[0], "1700003600");
+        assert_eq!(parts[1], "42");
+        assert_eq!(parts[2], "3");
+
+        let message = format!("{}:{}:{}", parts[0], parts[1], parts[2]);
+        let hash_hex = hex::encode(hash_auth_message(&message));
+        assert_eq!(
+            hash_hex,
+            "2f7247d49c039240e124ce7476a4cbe3d72cb6c3d122cf1c2554d295f3a15adfdd90957a50be55e6"
+        );
     }
 }
