@@ -6,6 +6,8 @@ use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Duration;
 
+use poseidon_hash::{hash_to_quintic_extension, Goldilocks};
+
 use crate::constants::*;
 use crate::errors::{LighterError, Result};
 use crate::signer::PoseidonKeyManager;
@@ -229,6 +231,39 @@ impl TxClient {
         }
 
         Ok(opts)
+    }
+
+    /// Create an auth token compatible with lighter-go/lighter-python implementations
+    pub fn create_auth_token_with_expiry(
+        &self,
+        expiry_seconds: Option<i64>,
+        timestamp_seconds: Option<i64>,
+    ) -> Result<String> {
+        const DEFAULT_EXPIRY: i64 = 10 * 60;
+
+        let ttl = expiry_seconds.unwrap_or(DEFAULT_EXPIRY);
+        let base_timestamp = timestamp_seconds.unwrap_or_else(|| chrono::Utc::now().timestamp());
+        let expiry_timestamp = base_timestamp
+            .checked_add(ttl)
+            .ok_or_else(|| LighterError::Other("Invalid auth token expiry (overflow)".to_string()))?;
+
+        let message = format!(
+            "{}:{}:{}",
+            expiry_timestamp, self.account_index, self.api_key_index
+        );
+
+        let mut elements = Vec::new();
+        for chunk in message.as_bytes().chunks(8) {
+            let mut bytes = [0u8; 8];
+            bytes[..chunk.len()].copy_from_slice(chunk);
+            elements.push(Goldilocks::from(u64::from_le_bytes(bytes)));
+        }
+
+        let hash = hash_to_quintic_extension(&elements);
+        let signature = self.key_manager.sign(&hash.to_bytes_le())?;
+        let signature_hex = hex::encode(signature);
+
+        Ok(format!("{message}:{signature_hex}"))
     }
 
     /// Construct and sign a create order transaction
@@ -961,5 +996,18 @@ mod tests {
     fn test_http_client_creation() {
         let client = HTTPClient::new("https://api.lighter.xyz");
         assert!(client.is_ok());
+    }
+
+    #[test]
+    fn test_create_auth_token_with_expiry() {
+        let private_key =
+            "01020304050607080102030405060708010203040506070801020304050607080102030405060708";
+        let client = TxClient::new("", private_key, 42, 3, 304).unwrap();
+
+        let token = client
+            .create_auth_token_with_expiry(Some(3600), Some(1_700_000_000))
+            .unwrap();
+
+        assert_eq!(token, "TODO");
     }
 }
