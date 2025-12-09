@@ -243,9 +243,9 @@ impl TxClient {
 
         let ttl = expiry_seconds.unwrap_or(DEFAULT_EXPIRY);
         let base_timestamp = timestamp_seconds.unwrap_or_else(|| chrono::Utc::now().timestamp());
-        let expiry_timestamp = base_timestamp
-            .checked_add(ttl)
-            .ok_or_else(|| LighterError::Other("Invalid auth token expiry (overflow)".to_string()))?;
+        let expiry_timestamp = base_timestamp.checked_add(ttl).ok_or_else(|| {
+            LighterError::Other("Invalid auth token expiry (overflow)".to_string())
+        })?;
 
         let message = format!(
             "{}:{}:{}",
@@ -454,6 +454,26 @@ impl TxClient {
         req: &TransferTxReq,
         opts: Option<TransactOpts>,
     ) -> Result<L2TransferTxInfo> {
+        let mut tx_info = self.build_transfer_tx(req, opts).await?;
+        let message = tx_info.l1_message()?;
+        tx_info.l1_sig = Some(self.sign_l1(message).await?);
+        Ok(tx_info)
+    }
+
+    pub async fn transfer_signed(
+        &self,
+        req: &TransferTxReq,
+        opts: Option<TransactOpts>,
+    ) -> Result<SignedTransaction> {
+        let tx_info = self.build_transfer_tx(req, opts).await?;
+        SignedTransaction::from_tx_info(&tx_info)
+    }
+
+    async fn build_transfer_tx(
+        &self,
+        req: &TransferTxReq,
+        opts: Option<TransactOpts>,
+    ) -> Result<L2TransferTxInfo> {
         let opts = self.fill_default_opts(opts).await?;
 
         let mut tx_info = L2TransferTxInfo {
@@ -475,8 +495,6 @@ impl TxClient {
         let signature = self.key_manager.sign(&msg_hash)?;
         tx_info.sig = Some(signature);
         tx_info.signed_hash = Some(hex::encode(&msg_hash));
-        let message = tx_info.l1_message()?;
-        tx_info.l1_sig = Some(self.sign_l1(message).await?);
 
         Ok(tx_info)
     }
@@ -508,8 +526,29 @@ impl TxClient {
         Ok(tx_info)
     }
 
-    /// Construct and sign a change public key transaction
+    /// Construct and sign a change public key transaction (legacy flow, includes L1 signature).
     pub async fn change_pub_key(
+        &self,
+        req: &ChangePubKeyReq,
+        opts: Option<TransactOpts>,
+    ) -> Result<L2ChangePubKeyTxInfo> {
+        let mut tx_info = self.build_change_pub_key_tx(req, opts).await?;
+        let message = tx_info.l1_message()?;
+        tx_info.l1_sig = Some(self.sign_l1(message).await?);
+        Ok(tx_info)
+    }
+
+    /// Construct a change public key transaction using the new SignedTx format.
+    pub async fn change_pub_key_signed(
+        &self,
+        req: &ChangePubKeyReq,
+        opts: Option<TransactOpts>,
+    ) -> Result<SignedTransaction> {
+        let tx_info = self.build_change_pub_key_tx(req, opts).await?;
+        SignedTransaction::from_tx_info(&tx_info)
+    }
+
+    async fn build_change_pub_key_tx(
         &self,
         req: &ChangePubKeyReq,
         opts: Option<TransactOpts>,
@@ -532,8 +571,6 @@ impl TxClient {
         let signature = self.key_manager.sign(&msg_hash)?;
         tx_info.sig = Some(signature);
         tx_info.signed_hash = Some(hex::encode(&msg_hash));
-        let message = tx_info.l1_message()?;
-        tx_info.l1_sig = Some(self.sign_l1(message).await?);
 
         Ok(tx_info)
     }

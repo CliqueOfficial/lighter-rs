@@ -124,6 +124,10 @@ impl TxInfo for L2TransferTxInfo {
         let hash_result = hash_to_quintic_extension(&elements);
         Ok(hash_result.to_bytes_le().to_vec())
     }
+
+    fn message_to_sign(&self) -> Option<String> {
+        self.l1_message().ok()
+    }
 }
 
 impl L2TransferTxInfo {
@@ -284,6 +288,10 @@ impl TxInfo for L2ChangePubKeyTxInfo {
         // Hash using Poseidon2
         let hash_result = hash_to_quintic_extension(&elements);
         Ok(hash_result.to_bytes_le().to_vec())
+    }
+
+    fn message_to_sign(&self) -> Option<String> {
+        self.l1_message().ok()
     }
 }
 

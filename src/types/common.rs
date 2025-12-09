@@ -31,6 +31,31 @@ pub trait TxInfo {
 
     /// Hash the transaction for signing
     fn hash(&self, lighter_chain_id: u32) -> Result<Vec<u8>>;
+
+    /// Optional message that needs to be signed on L1 (if applicable).
+    fn message_to_sign(&self) -> Option<String> {
+        None
+    }
+}
+
+/// Response payload mirroring lighter-go's SignedTxResponse structure.
+#[derive(Debug, Clone)]
+pub struct SignedTransaction {
+    pub tx_type: u8,
+    pub tx_info: String,
+    pub tx_hash: Option<String>,
+    pub message_to_sign: Option<String>,
+}
+
+impl SignedTransaction {
+    pub fn from_tx_info<T: TxInfo>(tx: &T) -> Result<Self> {
+        Ok(Self {
+            tx_type: tx.get_tx_type(),
+            tx_info: tx.get_tx_info()?,
+            tx_hash: tx.get_tx_hash(),
+            message_to_sign: tx.message_to_sign(),
+        })
+    }
 }
 
 /// Order information structure used in order-related transactions
